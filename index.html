@@ -1,0 +1,32 @@
+<!doctype html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#101923"><title>AAG Live Score</title><link rel="stylesheet" href="style.css"><script defer src="config.js"></script><script defer src="app.js"></script></head><body>
+<div id="overlay" class="overlay hidden"></div>
+<div id="dashboard" class="dashboard hidden">
+<header><div class="brand"><span class="mark">AAG<span>▶</span></span><div><strong>LIVE SCORE</strong><small>Maç kontrol merkezi</small></div></div><span id="connection" class="status">Bağlanıyor</span></header>
+<main>
+<section id="setup" class="panel">
+<h1>Maç oluştur</h1><p id="setup-note">Yayını ve kumandayı iki ayrı telefondan yönet.</p>
+<label>Maç oluşturma kodu<input id="setup-code" type="password" autocomplete="off" placeholder="Supabase kurulum kodu"></label>
+<div class="actions"><button id="create" class="primary">Yeni maç oluştur</button><button id="demo" class="secondary">Demo modunu aç</button></div>
+<p id="setup-message" class="message" role="status"></p>
+</section>
+<div id="match" class="hidden">
+<div id="demo-banner" class="demo-banner hidden">Demo modu · Yalnızca bu tarayıcıda çalışır. İki telefon için Supabase kurulumu gerekir.</div>
+<div class="section-heading"><div><h1>Maç kontrolü</h1><p>Yayın görünümü</p></div><button class="quiet" id="new-match">Yeni maç</button></div>
+<section class="preview"><div class="pitch"><div class="pitch-line"></div><div class="pitch-circle"></div></div><div id="preview-score" class="preview-score"></div></section>
+<div class="control-grid">
+<section class="panel time-panel">
+<h2>Maç saati</h2><div class="timer" id="timer">00:00</div><div id="period-label" class="muted center">1. DEVRE</div>
+<div class="actions"><button class="primary" id="start">Başlat</button><button class="secondary" id="pause">Durdur</button></div>
+<div class="actions"><button class="quiet" id="minus-min">−1 dk</button><button class="quiet" id="plus-min">+1 dk</button><button class="quiet" id="reset-time">Saati sıfırla</button></div>
+<div class="actions periods"><button data-period="1">1. Devre</button><button data-period="HT">Devre arası</button><button data-period="2">2. Devre</button><button data-period="FT">Maç sonu</button></div>
+</section>
+<section class="panel score-panel"><h2>Skor ve kartlar</h2><div class="teams"><div class="team-control"><div class="team-accent" id="home-accent"></div><h3 id="home-name">EV SAHİBİ</h3><strong id="home-score" class="big-score">0</strong><div class="actions"><button data-score="home:-1" class="quiet">−</button><button data-score="home:1" class="goal">+ GOL</button></div><div class="cards"><button data-card="homeYellow:1"><span class="yellow-card"></span><b id="home-yellow">0</b> +</button><button data-card="homeRed:1"><span class="red-card"></span><b id="home-red">0</b> +</button></div><div class="actions"><button class="quiet small" data-card="homeYellow:-1">Sarı −</button><button class="quiet small" data-card="homeRed:-1">Kırmızı −</button></div></div>
+<div class="team-control"><div class="team-accent" id="away-accent"></div><h3 id="away-name">DEPLASMAN</h3><strong id="away-score" class="big-score">0</strong><div class="actions"><button data-score="away:-1" class="quiet">−</button><button data-score="away:1" class="goal">+ GOL</button></div><div class="cards"><button data-card="awayYellow:1"><span class="yellow-card"></span><b id="away-yellow">0</b> +</button><button data-card="awayRed:1"><span class="red-card"></span><b id="away-red">0</b> +</button></div><div class="actions"><button class="quiet small" data-card="awayYellow:-1">Sarı −</button><button class="quiet small" data-card="awayRed:-1">Kırmızı −</button></div></div></div></section>
+</div>
+<section class="panel"><h2>Yayın bağlantıları</h2><p class="muted">Yayın telefonunda PRISM → My Studio → Widget → Web ile yayın bağlantısını ekle. Kumanda bağlantısını diğer telefonda aç.</p><div class="link-grid"><div><label>Şeffaf yayın ekranı<input id="view-link" readonly></label><div class="actions"><button id="copy-view" class="primary">Bağlantıyı kopyala</button><button id="open-view" class="quiet">Aç</button></div></div><div><label>Skor kumandası (özel)<input id="remote-link" readonly></label><div class="actions"><button id="copy-remote" class="secondary">Bağlantıyı kopyala</button></div></div></div><p class="muted small">Kumanda bağlantısını yalnızca skoru değiştirmesine izin verdiğin kişilerle paylaş.</p></section>
+<section class="panel"><h2>Maç ayarları</h2><form id="settings"><div class="settings-grid"><div><h3>Ev sahibi</h3><label>Takım adı<input name="homeName" maxlength="40" required></label><label>Kısaltma<input name="homeShort" maxlength="6" required></label><label>Renk<input type="color" name="homeColor"></label><label>Logo HTTPS adresi (isteğe bağlı)<input name="homeLogo" type="url" placeholder="https://..."></label></div><div><h3>Deplasman</h3><label>Takım adı<input name="awayName" maxlength="40" required></label><label>Kısaltma<input name="awayShort" maxlength="6" required></label><label>Renk<input type="color" name="awayColor"></label><label>Logo HTTPS adresi (isteğe bağlı)<input name="awayLogo" type="url" placeholder="https://..."></label></div></div>
+<div class="settings-grid"><label>Bir devre süresi (dk)<input name="halfMinutes" type="number" min="1" max="90" required></label><label>Görünüm<select name="theme"><option value="classic">Klasik</option><option value="dark">Koyu</option><option value="gold">Altın</option></select></label><label>Sponsor yazısı<input name="sponsor" maxlength="55" placeholder="İsteğe bağlı"></label><label>Sponsor logosu HTTPS adresi<input name="sponsorLogo" type="url" placeholder="https://..."></label></div><label class="check"><input type="checkbox" name="showCards"> Yayında kartları göster</label><label class="check"><input type="checkbox" name="goalAnimation"> Gol animasyonu göster</label><div class="actions"><button class="primary" type="submit">Ayarları kaydet</button><button class="danger" type="button" id="reset-match">Skoru ve saati sıfırla</button></div></form></section>
+<p id="message" role="status" class="toast"></p>
+</div>
+</main><footer>AAG apps · Live Score</footer></div>
+</body></html>
