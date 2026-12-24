@@ -62,9 +62,73 @@ function accept(data){if(!data?.state||!Number.isInteger(data.revision))throw Er
 function localRead(){try{return JSON.parse(localStorage.getItem(storageKey))||{state:clone(defaults),revision:0}}catch{return {state:clone(defaults),revision:0}}}
 function localSave(s){let d=localRead();d={state:s,revision:d.revision+1};localStorage.setItem(storageKey,JSON.stringify(d));return d}
 async function refresh(){if(polling||busy||(!local&&!readKey))return;polling=true;try{let d=local?localRead():await rpc("aag_read_match",{p_view:readKey});accept(d);if(!overlay)conn(true,local?"DEMO":"BAĞLI");if(!ready&&!overlay){ready=true;showMatch()}}catch(e){if(!overlay){conn(false,"BAĞLANTI YOK");if(!ready)$("setup-message").textContent=e.message}}finally{polling=false}}
-async function mutate(fn){if(!state||busy)return;busy=true;try{let current=local?localRead():await rpc("aag_read_match",{p_view:readKey});let s={...defaults,...current.state,...CLUB};fn(s);let data=local?localSave(s):await rpc("aag_update_match",{p_control:writeKey,p_revision:current.revision,p_state:s});accept(data);conn(true,local?"DEMO":"BAĞLI")}catch(e){toast(e.message+" Tekrar deneyin.");conn(false,"GÜNCELLENEMEDİ")}finally{busy=false}}
+async function mutate(fn){if(!state||busy)return;busy=true;try{let current=local?localRead():await rpc("aag_read_match",{p_view:readKey});let s={...defaults,...current.state,...CLUB};fn(s);let data=local?localSave(s):await rpc("aag_update_match",{p_control:writeKey,p_revision:current.revision,p_state:s});accept(data);conn(true,local?"DEMO":"BAĞLI");return true}catch(e){toast(e.message+" Tekrar deneyin.");conn(false,"GÜNCELLENEMEDİ");return false}finally{busy=false}}
 function node(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
 function contrast(hex){const n=/^#[0-9a-f]{6}$/i.test(hex)?hex.slice(1):"000000";let a=[0,2,4].map(i=>parseInt(n.slice(i,i+2),16));return a[0]*.299+a[1]*.587+a[2]*.114>155?"#111923":"#ffffff"}
+
+const LOGO_BASE="https://usakademi.github.io/aag-live-score/logo/";
+const logoCache=new Map();
+let archiveTeams=[], archiveReady=false;
+function logoId(url){const id=typeof url==="string"&&url.startsWith(LOGO_BASE)?url.slice(LOGO_BASE.length):"";return isUuid(id)?id:""}
+function resolveLogo(url){
+ const id=logoId(url);if(!id)return Promise.resolve(safeUrl(url));
+ if(!logoCache.has(id)){
+   const request=rpc("aag_read_opponent_logo",{p_logo:id}).then(r=>{
+     if(typeof r?.data!=="string"||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.data))throw Error("Logo geçersiz");
+     return r.data;
+   }).catch(e=>{logoCache.delete(id);throw e});
+   logoCache.set(id,request);
+ }
+ return logoCache.get(id);
+}
+function setLogoImage(img,url){resolveLogo(url).then(src=>{if(src)img.src=src;else img.remove()}).catch(()=>img.remove())}
+async function prepareUpload(file){
+ if(!file||!["image/png","image/jpeg","image/webp"].includes(file.type))throw Error("PNG, JPG veya WEBP logo seç.");
+ if(file.size>10*1024*1024)throw Error("Logo en fazla 10 MB olabilir.");
+ const objectUrl=URL.createObjectURL(file);
+ try{
+   const source=new Image();
+   await new Promise((ok,fail)=>{source.onload=ok;source.onerror=()=>fail(Error("Görsel okunamadı."));source.src=objectUrl});
+   for(const size of [160,128,96]){
+     const canvas=document.createElement("canvas");
+     canvas.width=size;canvas.height=size;
+     const ratio=Math.min(size/source.naturalWidth,size/source.naturalHeight);
+     const w=source.naturalWidth*ratio,h=source.naturalHeight*ratio;
+     canvas.getContext("2d").drawImage(source,(size-w)/2,(size-h)/2,w,h);
+     const data=canvas.toDataURL("image/webp",.88);
+     if(data.length<=45000)return data;
+   }
+   throw Error("Logo sıkıştırılamadı. Daha küçük bir görsel seç.");
+ }finally{URL.revokeObjectURL(objectUrl)}
+}
+function archiveStatus(msg){const el=$("archive-status");if(el)el.textContent=msg}
+function updateLogoPreview(url){
+ const preview=$("opponent-logo-preview");if(!preview)return;
+ preview.replaceChildren();
+ if(!url)return;
+ const image=node("img");image.alt="Rakip takım logosu";image.onerror=()=>image.remove();preview.append(image);setLogoImage(image,url);
+}
+async function loadArchive(){
+ if(!$("opponent-select")||local||!writeKey){if(local)archiveStatus("Takım arşivi ve dosya yükleme canlı maçta kullanılabilir.");return}
+ try{
+  const r=await rpc("aag_list_opponents",{p_control:writeKey});
+  archiveTeams=Array.isArray(r?.teams)?r.teams:[];
+  archiveReady=true;
+  const select=$("opponent-select");select.replaceChildren(new Option("Arşivden takım seç…",""));
+  for(const team of archiveTeams)select.append(new Option(team.name,team.id));
+  select.disabled=false;
+  if($("opponent-file"))$("opponent-file").disabled=false;
+  archiveStatus(archiveTeams.length?archiveTeams.length+" takım arşivde kayıtlı.":"İlk rakibini kaydederek takım arşivini oluştur.");
+ }catch(e){archiveReady=false;archiveStatus("Takım arşivi henüz hazır değil. Supabase arşiv kurulumundan sonra tekrar aç. HTTPS logo adresi kullanabilirsin.")}
+}
+function chooseOpponent(){
+ const t=archiveTeams.find(item=>item.id===$("opponent-select").value);if(!t)return;
+ const f=$("settings").elements;
+ f.awayName.value=t.name;f.awayShort.value=t.short;f.awayColor.value=t.color;f.awayLogo.value=t.logo||"";
+ if($("opponent-file"))$("opponent-file").value="";
+ updateLogoPreview(t.logo);archiveStatus("Takım bilgileri dolduruldu. Ayarları kaydederek yayına uygula.");
+}
+
 function team(s,side){
   const e=node("div","board-team board-team-"+side);
   e.style.setProperty("--team",s[side+"Color"]);
@@ -77,7 +141,7 @@ function team(s,side){
     img.alt="";img.referrerPolicy="no-referrer";
     img.onload=()=>crest.classList.add("has-logo");
     img.onerror=()=>{img.remove();crest.classList.remove("has-logo")};
-    crest.append(img);img.src=u;
+    crest.append(img);if(side==="home")img.src=u;else setLogoImage(img,u);
   }
   e.append(crest,node("span","board-team-name",short));
   e.title=s[side+"Name"];return e;
@@ -118,7 +182,7 @@ function renderBoard(target,s){
 function tick(){if(!state)return;let t=format(clock());for(const b of document.querySelectorAll(".board-clock"))b.textContent=t;if(!overlay)$("timer").textContent=t;if(state.lastGoal&&now()-state.lastGoal>=4500)document.querySelectorAll(".goal-flash").forEach(e=>e.remove())}
 function render(){if(!state)return;if(overlay){renderBoard($("overlay"),state);return}renderBoard($("preview-score"),state);$("timer").textContent=format(clock());$("period-label").textContent=periodText(state.period);for(const side of ["home","away"]){$(side+"-name").textContent=state[side+"Name"];$(side+"-score").textContent=state[side+"Score"];$(side+"-accent").style.background=state[side+"Color"];$(side+"-yellow").textContent=state[side+"Yellow"];$(side+"-red").textContent=state[side+"Red"]}document.querySelectorAll("[data-period]").forEach(e=>e.classList.toggle("active",e.dataset.period===state.period));$("start").disabled=state.startedAt!==null||["HT","FT"].includes(state.period);$("pause").disabled=state.startedAt===null}
 function fillSettings(){for(const e of $("settings").elements){if(!(e.name in state))continue;if(e.type==="checkbox")e.checked=state[e.name];else e.value=state[e.name]}}
-function showMatch(){$("setup").classList.add("hidden");if($("recent-panel"))$("recent-panel").classList.add("hidden");$("match").classList.remove("hidden");$("demo-banner").classList.toggle("hidden",!local);$("view-link").value=url("view");$("remote-link").value=url("remote");fillSettings();render()}
+function showMatch(){$("setup").classList.add("hidden");if($("recent-panel"))$("recent-panel").classList.add("hidden");$("match").classList.remove("hidden");$("demo-banner").classList.toggle("hidden",!local);$("view-link").value=url("view");$("remote-link").value=url("remote");fillSettings();render();updateLogoPreview(state.awayLogo);loadArchive()}
 function setElapsed(s,value){s.elapsed=Math.max(0,value);if(s.startedAt!==null)s.startedAt=now()}
 function start(){mutate(s=>{if(s.startedAt===null&&!["HT","FT"].includes(s.period))s.startedAt=now()})}
 function pause(){mutate(s=>{s.elapsed=clock(s);s.startedAt=null})}
@@ -139,7 +203,32 @@ function handlers(){
  document.querySelectorAll("[data-score]").forEach(e=>e.onclick=()=>{const [side,amount]=e.dataset.score.split(":");mutate(s=>{let k=side+"Score";s[k]=Math.max(0,Math.min(99,s[k]+Number(amount)));if(amount==="1"){s.lastGoal=now();s.lastGoalTeam=side}else{s.lastGoal=0}})});
  document.querySelectorAll("[data-card]").forEach(e=>e.onclick=()=>{const [key,amount]=e.dataset.card.split(":");mutate(s=>s[key]=Math.max(0,Math.min(99,s[key]+Number(amount))))});
  $("copy-view").onclick=()=>copy("view-link");$("copy-remote").onclick=()=>copy("remote-link");$("open-view").onclick=()=>window.open($("view-link").value,"_blank","noopener,noreferrer");
- $("settings").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);for(const name of ["awayLogo","sponsorLogo"]){if(f.get(name)&&!safeUrl(f.get(name))){toast("Logo adresi HTTPS ile başlamalı.");return}}mutate(s=>{for(const k of ["awayName","awayShort","awayColor","awayLogo","sponsor","sponsorLogo","theme"])s[k]=trim(f.get(k),k.endsWith("Logo")?1000:k.endsWith("Short")?6:k==="sponsor"?55:40);s.awayShort=s.awayShort.toUpperCase();s.halfMinutes=Number(f.get("halfMinutes"));s.showCards=f.has("showCards");s.goalAnimation=f.has("goalAnimation")})};
+ if($("opponent-select"))$("opponent-select").onchange=chooseOpponent;
+ if($("opponent-file"))$("opponent-file").onchange=()=>{const f=$("opponent-file").files[0];if(f)archiveStatus(f.name+" · Ayarları kaydedince logo yüklenir.")};
+ if($("settings").elements.awayLogo)$("settings").elements.awayLogo.onchange=e=>updateLogoPreview(e.target.value);
+ $("settings").onsubmit=async e=>{
+   e.preventDefault();if(busy)return;const form=e.target,f=new FormData(form),button=form.querySelector('button[type="submit"]');
+   for(const name of ["awayLogo","sponsorLogo"]){if(f.get(name)&&!safeUrl(f.get(name))){toast("Logo adresi HTTPS ile başlamalı.");return}}
+   const name=trim(f.get("awayName"),40),short=trim(f.get("awayShort"),6).toLocaleUpperCase("tr-TR"),color=f.get("awayColor"),file=$("opponent-file")?.files[0];
+   if(!name||!short){toast("Rakip takım adı ve kısaltması gerekli.");return}
+   let logo=trim(f.get("awayLogo"),1000),archiveError="";
+   if(button)button.disabled=true;
+   try{
+     const data=file?await prepareUpload(file):"";
+     if(file&&!archiveReady)throw Error("Logo yüklemek için takım arşivi kurulmalı.");
+     if(archiveReady&&!local){
+       try{
+         const t=await rpc("aag_save_opponent",{p_control:writeKey,p_name:name,p_short:short,p_color:color,p_logo_url:logo,p_logo_data:data});logo=t.logo||"";
+       }catch(error){if(file)throw error;archiveError=error.message}
+     }
+     const ok=await mutate(s=>{
+       s.awayName=name;s.awayShort=short;s.awayColor=color;s.awayLogo=logo;
+       for(const k of ["sponsor","sponsorLogo","theme"])s[k]=trim(f.get(k),k.endsWith("Logo")?1000:k==="sponsor"?55:40);
+       s.halfMinutes=Number(f.get("halfMinutes"));s.showCards=f.has("showCards");s.goalAnimation=f.has("goalAnimation");
+     });
+     if(ok){form.elements.awayLogo.value=logo;if($("opponent-file"))$("opponent-file").value="";updateLogoPreview(logo);if(archiveReady&&!archiveError){await loadArchive();toast("Maç ayarları ve rakip takım kaydedildi.")}else toast(archiveError?"Maç kaydedildi; takım arşive eklenemedi.":"Maç ayarları kaydedildi.")}
+   }catch(error){toast(error.message)}finally{if(button)button.disabled=false}
+ };
  $("reset-match").onclick=()=>{if(confirm("Skor, kartlar ve maç saati sıfırlansın mı?"))mutate(s=>{for(const k of ["homeScore","awayScore","homeYellow","awayYellow","homeRed","awayRed","elapsed","lastGoal"])s[k]=0;s.startedAt=null;s.period="1";s.lastGoalTeam=""})};
 }
 if(overlay){document.documentElement.classList.add("overlay-mode");document.body.classList.add("overlay-mode");$("overlay").classList.remove("hidden")}else{$("dashboard").classList.remove("hidden");if($("club-logo"))$("club-logo").src=CLUB_LOGO;handlers();renderTrust();if(!configured)$("setup-note").textContent="Supabase yapılandırması henüz yok. Demo ile tasarımı ve kontrolleri deneyebilirsin.";if(!local&&!writeKey&&readKey)$("setup-message").textContent="Bu bağlantı yalnızca yayın içindir."}
