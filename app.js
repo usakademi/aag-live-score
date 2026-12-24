@@ -15,12 +15,50 @@ const periodText=p=>({"1":"1. DEVRE","2":"2. DEVRE",HT:"DEVRE ARASI",FT:"MAÇ SO
 const clone=s=>JSON.parse(JSON.stringify(s));
 const storageKey="aag-live-score-demo-v1";
 const trim=(s,n)=>String(s||"").trim().slice(0,n);
+
+// Private device storage. Nothing is stored unless the owner explicitly opts in.
+const trustedKey="igy-live-score-trusted-code-v1",historyKey="igy-live-score-recent-v1";
+const isUuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+function getTrusted(){try{return localStorage.getItem(trustedKey)||""}catch{return ""}}
+function saveTrusted(code){try{localStorage.setItem(trustedKey,code);return true}catch{return false}}
+function recentMatches(){try{const a=JSON.parse(localStorage.getItem(historyKey)||"[]");return Array.isArray(a)?a.filter(m=>m&&isUuid(m.view)&&isUuid(m.control)).slice(0,12):[]}catch{return []}}
+function saveRecent(list){try{localStorage.setItem(historyKey,JSON.stringify(list.slice(0,12)));return true}catch{return false}}
+function rememberMatch(view,control,s){
+  if(overlay||local||!getTrusted()||!isUuid(view)||!isUuid(control))return;
+  const list=recentMatches(),old=list.find(m=>m.view===view);
+  const record={view,control,awayName:trim(s.awayName,40)||"Rakip Takım",homeScore:s.homeScore||0,awayScore:s.awayScore||0,period:s.period||"1",updatedAt:Date.now(),createdAt:old?.createdAt||Date.now()};
+  saveRecent([record,...list.filter(m=>m.view!==view)]);
+}
+function matchLink(m){const u=new URL(location.pathname,location.origin);u.hash=new URLSearchParams({view:m.view,control:m.control}).toString();return u.href}
+function renderRecent(){
+ const panel=$("recent-panel"),list=$("recent-list");if(!panel||!list)return;
+ const history=getTrusted()?recentMatches():[];
+ panel.classList.toggle("hidden",!history.length);
+ list.replaceChildren();
+ for(const m of history){
+   const row=node("div","recent-row"),info=node("div","recent-info");
+   info.append(node("strong","","İGY "+m.homeScore+" – "+m.awayScore+" "+m.awayName),node("small","muted",new Date(m.updatedAt).toLocaleString("tr-TR")+" · "+periodText(m.period)));
+   const open=node("button","secondary","Aç");open.type="button";open.onclick=()=>location.href=matchLink(m);
+   const remove=node("button","quiet","Kaldır");remove.type="button";remove.title="Yalnızca bu cihazın listesinden kaldır";remove.onclick=()=>{saveRecent(recentMatches().filter(x=>x.view!==m.view));renderRecent()};
+   row.append(info,open,remove);list.append(row);
+ }
+}
+function renderTrust(){
+ const remember=$("remember-device"),notice=$("trust-notice"),forget=$("forget-device");if(!remember||!notice||!forget)return;
+ const trusted=getTrusted();
+ remember.checked=!!trusted;
+ if(trusted)$("setup-code").value=trusted;
+ notice.textContent=trusted?"Bu cihaz hatırlanıyor. Yeni maç oluşturmak için kodu yeniden yazman gerekmiyor.":"Yalnızca kendi telefonunda veya bilgisayarında kullan. Kod ve son maçların özel bağlantıları bu tarayıcıda saklanır.";
+ forget.classList.toggle("hidden",!trusted);renderRecent();
+}
+function forgetDevice(){try{localStorage.removeItem(trustedKey);localStorage.removeItem(historyKey)}catch{}$("setup-code").value="";renderTrust();$("setup-message").textContent="Bu cihazdaki kayıtlı kod ve maç bağlantıları kaldırıldı."}
+
 function safeUrl(s){try{let u=new URL(s);return u.protocol==="https:"?u.href:""}catch{return ""}}
 function toast(msg){const e=$("message");e.textContent=msg;clearTimeout(toast.t);toast.t=setTimeout(()=>e.textContent="",3600)}
 function conn(ok,label){const el=$("connection");el.className="status "+(ok?"online":"offline");el.textContent=label}
 function url(kind){const u=new URL(location.pathname,location.origin);if(local)u.searchParams.set("demo","1");if(kind==="view")u.searchParams.set("overlay","1");if(!local){let h=new URLSearchParams();h.set("view",readKey);if(kind==="remote")h.set("control",writeKey);u.hash=h.toString()}return u.href}
 async function rpc(name,body){if(!configured)throw Error("Supabase bağlantısı ayarlanmamış.");const start=Date.now();const headers={"apikey":config.supabaseKey,"Content-Type":"application/json"};if(config.supabaseKey.startsWith("eyJ"))headers.Authorization="Bearer "+config.supabaseKey;const res=await fetch(config.supabaseUrl.replace(/\/$/,"")+"/rest/v1/rpc/"+name,{method:"POST",headers,body:JSON.stringify(body),cache:"no-store",referrerPolicy:"no-referrer"});const out=await res.json().catch(()=>null);if(!res.ok)throw Error(out?.message||"Sunucu bağlantısı başarısız.");if(Number.isFinite(out?.server_time))timeOffset=out.server_time-(start+Date.now())/2;return out}
-function accept(data){if(!data?.state||!Number.isInteger(data.revision))throw Error("Maç bulunamadı.");if(state&&data.revision<revision)return;if(data.revision!==revision||!state){state={...defaults,...data.state,...CLUB};revision=data.revision;render()}else tick()}
+function accept(data){if(!data?.state||!Number.isInteger(data.revision))throw Error("Maç bulunamadı.");if(state&&data.revision<revision)return;if(data.revision!==revision||!state){state={...defaults,...data.state,...CLUB};revision=data.revision;render();rememberMatch(readKey,writeKey,state)}else tick()}
 function localRead(){try{return JSON.parse(localStorage.getItem(storageKey))||{state:clone(defaults),revision:0}}catch{return {state:clone(defaults),revision:0}}}
 function localSave(s){let d=localRead();d={state:s,revision:d.revision+1};localStorage.setItem(storageKey,JSON.stringify(d));return d}
 async function refresh(){if(polling||busy||(!local&&!readKey))return;polling=true;try{let d=local?localRead():await rpc("aag_read_match",{p_view:readKey});accept(d);if(!overlay)conn(true,local?"DEMO":"BAĞLI");if(!ready&&!overlay){ready=true;showMatch()}}catch(e){if(!overlay){conn(false,"BAĞLANTI YOK");if(!ready)$("setup-message").textContent=e.message}}finally{polling=false}}
@@ -80,7 +118,7 @@ function renderBoard(target,s){
 function tick(){if(!state)return;let t=format(clock());for(const b of document.querySelectorAll(".board-clock"))b.textContent=t;if(!overlay)$("timer").textContent=t;if(state.lastGoal&&now()-state.lastGoal>=4500)document.querySelectorAll(".goal-flash").forEach(e=>e.remove())}
 function render(){if(!state)return;if(overlay){renderBoard($("overlay"),state);return}renderBoard($("preview-score"),state);$("timer").textContent=format(clock());$("period-label").textContent=periodText(state.period);for(const side of ["home","away"]){$(side+"-name").textContent=state[side+"Name"];$(side+"-score").textContent=state[side+"Score"];$(side+"-accent").style.background=state[side+"Color"];$(side+"-yellow").textContent=state[side+"Yellow"];$(side+"-red").textContent=state[side+"Red"]}document.querySelectorAll("[data-period]").forEach(e=>e.classList.toggle("active",e.dataset.period===state.period));$("start").disabled=state.startedAt!==null||["HT","FT"].includes(state.period);$("pause").disabled=state.startedAt===null}
 function fillSettings(){for(const e of $("settings").elements){if(!(e.name in state))continue;if(e.type==="checkbox")e.checked=state[e.name];else e.value=state[e.name]}}
-function showMatch(){$("setup").classList.add("hidden");$("match").classList.remove("hidden");$("demo-banner").classList.toggle("hidden",!local);$("view-link").value=url("view");$("remote-link").value=url("remote");fillSettings();render()}
+function showMatch(){$("setup").classList.add("hidden");if($("recent-panel"))$("recent-panel").classList.add("hidden");$("match").classList.remove("hidden");$("demo-banner").classList.toggle("hidden",!local);$("view-link").value=url("view");$("remote-link").value=url("remote");fillSettings();render()}
 function setElapsed(s,value){s.elapsed=Math.max(0,value);if(s.startedAt!==null)s.startedAt=now()}
 function start(){mutate(s=>{if(s.startedAt===null&&!["HT","FT"].includes(s.period))s.startedAt=now()})}
 function pause(){mutate(s=>{s.elapsed=clock(s);s.startedAt=null})}
@@ -88,7 +126,13 @@ async function copy(id){const e=$(id);try{await navigator.clipboard.writeText(e.
 function openDemo(){location.href="?demo=1"}
 function handlers(){
  $("demo").onclick=openDemo;
- $("create").onclick=async()=>{const code=$("setup-code").value.trim();if(!code){$("setup-message").textContent="Maç oluşturma kodunu girin.";return}if(!configured){$("setup-message").textContent="Önce config.js dosyasını ayarlayın veya demoyu açın.";return}$("create").disabled=true;try{let d=await rpc("aag_create_match",{p_setup_code:code,p_state:defaults});readKey=d.view_key;writeKey=d.control_key;location.href=url("remote")}catch(e){$("setup-message").textContent=e.message}finally{$("create").disabled=false}};
+ if($("forget-device"))$("forget-device").onclick=()=>{if(confirm("Bu cihazdaki kod ve son maç bağlantıları kaldırılsın mı? Veritabanındaki maçlar silinmez."))forgetDevice()};
+ $("create").onclick=async()=>{const code=$("setup-code").value.trim();if(!code){$("setup-message").textContent="Maç oluşturma kodunu girin.";return}if(!configured){$("setup-message").textContent="Önce config.js dosyasını ayarlayın veya demoyu açın.";return}$("create").disabled=true;
+ try{let d=await rpc("aag_create_match",{p_setup_code:code,p_state:defaults});readKey=d.view_key;writeKey=d.control_key;
+   if($("remember-device")?.checked){if(saveTrusted(code))rememberMatch(readKey,writeKey,d.state||defaults);else alert("Tarayıcı bu cihazı hatırlamaya izin vermedi. Maç yine de oluşturuldu.")}
+   else if(getTrusted()){try{localStorage.removeItem(trustedKey);localStorage.removeItem(historyKey)}catch{}}
+   location.href=url("remote");
+ }catch(e){$("setup-message").textContent=e.message+" Kod yenilendiyse yeni kodu gir."}finally{$("create").disabled=false}};
  $("new-match").onclick=()=>{if(confirm("Yeni maç oluşturma ekranına dönülsün mü? Mevcut bağlantı çalışmaya devam eder."))location.href=location.pathname};
  $("start").onclick=start;$("pause").onclick=pause;$("minus-min").onclick=()=>mutate(s=>setElapsed(s,clock(s)-60));$("plus-min").onclick=()=>mutate(s=>setElapsed(s,clock(s)+60));$("reset-time").onclick=()=>{if(confirm("Maç saati sıfırlansın mı?"))mutate(s=>{s.elapsed=s.period==="2"?s.halfMinutes*60:0;s.startedAt=null})};
  document.querySelectorAll("[data-period]").forEach(e=>e.onclick=()=>mutate(s=>{let p=e.dataset.period;if(p===s.period)return;if(p==="1")s.elapsed=0;else if(p==="2")s.elapsed=s.halfMinutes*60;else s.elapsed=clock(s);s.startedAt=null;s.period=p}));
@@ -98,5 +142,5 @@ function handlers(){
  $("settings").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);for(const name of ["awayLogo","sponsorLogo"]){if(f.get(name)&&!safeUrl(f.get(name))){toast("Logo adresi HTTPS ile başlamalı.");return}}mutate(s=>{for(const k of ["awayName","awayShort","awayColor","awayLogo","sponsor","sponsorLogo","theme"])s[k]=trim(f.get(k),k.endsWith("Logo")?1000:k.endsWith("Short")?6:k==="sponsor"?55:40);s.awayShort=s.awayShort.toUpperCase();s.halfMinutes=Number(f.get("halfMinutes"));s.showCards=f.has("showCards");s.goalAnimation=f.has("goalAnimation")})};
  $("reset-match").onclick=()=>{if(confirm("Skor, kartlar ve maç saati sıfırlansın mı?"))mutate(s=>{for(const k of ["homeScore","awayScore","homeYellow","awayYellow","homeRed","awayRed","elapsed","lastGoal"])s[k]=0;s.startedAt=null;s.period="1";s.lastGoalTeam=""})};
 }
-if(overlay){document.documentElement.classList.add("overlay-mode");document.body.classList.add("overlay-mode");$("overlay").classList.remove("hidden")}else{$("dashboard").classList.remove("hidden");if($("club-logo"))$("club-logo").src=CLUB_LOGO;handlers();if(!configured)$("setup-note").textContent="Supabase yapılandırması henüz yok. Demo ile tasarımı ve kontrolleri deneyebilirsin.";if(!local&&!writeKey&&readKey)$("setup-message").textContent="Bu bağlantı yalnızca yayın içindir."}
+if(overlay){document.documentElement.classList.add("overlay-mode");document.body.classList.add("overlay-mode");$("overlay").classList.remove("hidden")}else{$("dashboard").classList.remove("hidden");if($("club-logo"))$("club-logo").src=CLUB_LOGO;handlers();renderTrust();if(!configured)$("setup-note").textContent="Supabase yapılandırması henüz yok. Demo ile tasarımı ve kontrolleri deneyebilirsin.";if(!local&&!writeKey&&readKey)$("setup-message").textContent="Bu bağlantı yalnızca yayın içindir."}
 if(local||(readKey&&(overlay||writeKey))){refresh();setInterval(refresh,1500);setInterval(tick,250);if(local)window.addEventListener("storage",refresh)}else if(!overlay)conn(false,"KURULUM");
