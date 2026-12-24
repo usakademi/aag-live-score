@@ -25,8 +25,56 @@ async function refresh(){if(polling||busy||(!local&&!readKey))return;polling=tru
 async function mutate(fn){if(!state||busy)return;busy=true;try{let current=local?localRead():await rpc("aag_read_match",{p_view:readKey});let s={...defaults,...current.state};fn(s);let data=local?localSave(s):await rpc("aag_update_match",{p_control:writeKey,p_revision:current.revision,p_state:s});accept(data);conn(true,local?"DEMO":"BAĞLI")}catch(e){toast(e.message+" Tekrar deneyin.");conn(false,"GÜNCELLENEMEDİ")}finally{busy=false}}
 function node(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
 function contrast(hex){const n=/^#[0-9a-f]{6}$/i.test(hex)?hex.slice(1):"000000";let a=[0,2,4].map(i=>parseInt(n.slice(i,i+2),16));return a[0]*.299+a[1]*.587+a[2]*.114>155?"#111923":"#ffffff"}
-function team(s,side){const e=node("div","board-team");e.style.setProperty("--team",s[side+"Color"]);e.style.setProperty("--team-text",contrast(s[side+"Color"]));let u=safeUrl(s[side+"Logo"]);if(u){let i=node("img");i.src=u;i.alt="";i.onerror=()=>i.remove();e.append(i)}e.append(node("span","",s[side+"Short"]));return e}
-function renderBoard(target,s){const b=node("div","board "+s.theme),r=node("div","board-row");r.append(node("div","board-clock",format(clock(s))),team(s,"home"),node("div","board-score",s.homeScore+" : "+s.awayScore),team(s,"away"));b.append(r);let m=node("div","board-meta");m.append(node("span","",periodText(s.period)));if(s.showCards){for(const side of ["home","away"]){if(s[side+"Yellow"]||s[side+"Red"]){m.append(node("span","",s[side+"Short"]));if(s[side+"Yellow"])m.append(node("i","yellow-card"),node("span","",s[side+"Yellow"]));if(s[side+"Red"])m.append(node("i","red-card"),node("span","",s[side+"Red"]))}}}if(s.sponsor)m.append(node("span","","· "+s.sponsor));let u=safeUrl(s.sponsorLogo);if(u){let img=node("img");img.src=u;img.alt="";img.onerror=()=>img.remove();m.append(img)}b.append(m);if(s.goalAnimation&&s.lastGoal&&now()-s.lastGoal<4500)b.append(node("div","goal-flash","GOOOL!  "+s[s.lastGoalTeam+"Short"]));target.replaceChildren(b)}
+function team(s,side){
+  const e=node("div","board-team board-team-"+side);
+  e.style.setProperty("--team",s[side+"Color"]);
+  const short=s[side+"Short"], crest=node("div","board-crest");
+  crest.append(node("span","board-crest-initials",short.slice(0,3)));
+  crest.setAttribute("aria-hidden","true");
+  const u=safeUrl(s[side+"Logo"]);
+  if(u){
+    const img=node("img","board-crest-image");
+    img.alt="";img.referrerPolicy="no-referrer";
+    img.onload=()=>crest.classList.add("has-logo");
+    img.onerror=()=>{img.remove();crest.classList.remove("has-logo")};
+    crest.append(img);img.src=u;
+  }
+  e.append(crest,node("span","board-team-name",short));
+  e.title=s[side+"Name"];return e;
+}
+function renderBoard(target,s){
+  const b=node("div","board "+s.theme),r=node("div","board-row");
+  const time=node("div","board-time");
+  time.append(node("span","board-period",periodText(s.period)),node("span","board-clock",format(clock(s))));
+  const score=node("div","board-score");
+  score.append(node("span","score-number",s.homeScore),node("span","score-separator","–"),node("span","score-number",s.awayScore));
+  r.append(time,team(s,"home"),score,team(s,"away"));b.append(r);
+  const m=node("div","board-meta"),brand=node("span","board-brand");
+  brand.append(node("strong","board-brand-mark","AAG"),node("span","board-brand-text","LIVE SCORE"));m.append(brand);
+  if(s.showCards){
+    for(const side of ["home","away"]){
+      if(s[side+"Yellow"]||s[side+"Red"]){
+        const cards=node("span","board-card-group");
+        cards.append(node("span","",s[side+"Short"]));
+        if(s[side+"Yellow"])cards.append(node("i","yellow-card"),node("span","",s[side+"Yellow"]));
+        if(s[side+"Red"])cards.append(node("i","red-card"),node("span","",s[side+"Red"]));
+        m.append(cards);
+      }
+    }
+  }
+  const u=safeUrl(s.sponsorLogo);
+  if(s.sponsor||u){
+    const sponsor=node("span","board-sponsor");
+    if(u){const img=node("img");img.alt="";img.referrerPolicy="no-referrer";img.onerror=()=>img.remove();img.src=u;sponsor.append(img)}
+    if(s.sponsor)sponsor.append(node("span","board-sponsor-name",s.sponsor));
+    m.append(sponsor);
+  }
+  b.append(m);
+  if(s.goalAnimation&&s.lastGoal&&now()-s.lastGoal<4500&&["home","away"].includes(s.lastGoalTeam)){
+    const goal=node("div","goal-flash");goal.append(node("strong","","GOOOL!"),node("span","",s[s.lastGoalTeam+"Name"]));b.append(goal);
+  }
+  target.replaceChildren(b);
+}
 function tick(){if(!state)return;let t=format(clock());for(const b of document.querySelectorAll(".board-clock"))b.textContent=t;if(!overlay)$("timer").textContent=t;if(state.lastGoal&&now()-state.lastGoal>=4500)document.querySelectorAll(".goal-flash").forEach(e=>e.remove())}
 function render(){if(!state)return;if(overlay){renderBoard($("overlay"),state);return}renderBoard($("preview-score"),state);$("timer").textContent=format(clock());$("period-label").textContent=periodText(state.period);for(const side of ["home","away"]){$(side+"-name").textContent=state[side+"Name"];$(side+"-score").textContent=state[side+"Score"];$(side+"-accent").style.background=state[side+"Color"];$(side+"-yellow").textContent=state[side+"Yellow"];$(side+"-red").textContent=state[side+"Red"]}document.querySelectorAll("[data-period]").forEach(e=>e.classList.toggle("active",e.dataset.period===state.period));$("start").disabled=state.startedAt!==null||["HT","FT"].includes(state.period);$("pause").disabled=state.startedAt===null}
 function fillSettings(){for(const e of $("settings").elements){if(!(e.name in state))continue;if(e.type==="checkbox")e.checked=state[e.name];else e.value=state[e.name]}}
@@ -48,5 +96,5 @@ function handlers(){
  $("settings").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);for(const name of ["homeLogo","awayLogo","sponsorLogo"]){if(f.get(name)&&!safeUrl(f.get(name))){toast("Logo adresi HTTPS ile başlamalı.");return}}mutate(s=>{for(const k of ["homeName","awayName","homeShort","awayShort","homeColor","awayColor","homeLogo","awayLogo","sponsor","sponsorLogo","theme"])s[k]=trim(f.get(k),k.endsWith("Logo")?1000:k.endsWith("Short")?6:k==="sponsor"?55:40);s.homeShort=s.homeShort.toUpperCase();s.awayShort=s.awayShort.toUpperCase();s.halfMinutes=Number(f.get("halfMinutes"));s.showCards=f.has("showCards");s.goalAnimation=f.has("goalAnimation")})};
  $("reset-match").onclick=()=>{if(confirm("Skor, kartlar ve maç saati sıfırlansın mı?"))mutate(s=>{for(const k of ["homeScore","awayScore","homeYellow","awayYellow","homeRed","awayRed","elapsed","lastGoal"])s[k]=0;s.startedAt=null;s.period="1";s.lastGoalTeam=""})};
 }
-if(overlay){document.body.classList.add("overlay-mode");$("overlay").classList.remove("hidden")}else{$("dashboard").classList.remove("hidden");handlers();if(!configured)$("setup-note").textContent="Supabase yapılandırması henüz yok. Demo ile tasarımı ve kontrolleri deneyebilirsin.";if(!local&&!writeKey&&readKey)$("setup-message").textContent="Bu bağlantı yalnızca yayın içindir."}
+if(overlay){document.documentElement.classList.add("overlay-mode");document.body.classList.add("overlay-mode");$("overlay").classList.remove("hidden")}else{$("dashboard").classList.remove("hidden");handlers();if(!configured)$("setup-note").textContent="Supabase yapılandırması henüz yok. Demo ile tasarımı ve kontrolleri deneyebilirsin.";if(!local&&!writeKey&&readKey)$("setup-message").textContent="Bu bağlantı yalnızca yayın içindir."}
 if(local||(readKey&&(overlay||writeKey))){refresh();setInterval(refresh,1500);setInterval(tick,250);if(local)window.addEventListener("storage",refresh)}else if(!overlay)conn(false,"KURULUM");
