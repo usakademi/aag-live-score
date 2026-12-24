@@ -1,4 +1,4 @@
-<!doctype html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#101923"><title>İnegöl Genç Yıldızlar | Live Score</title><link rel="stylesheet" href="style.css?v=3"><script defer src="config.js"></script><script defer src="app.js?v=3"></script></head><body>
+<!doctype html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#101923"><title>İnegöl Genç Yıldızlar | Live Score</title><link rel="stylesheet" href="style.css?v=4"><script defer src="config.js"></script><script defer src="app.js?v=4"></script></head><body>
 <div id="overlay" class="overlay hidden"></div>
 <div id="dashboard" class="dashboard hidden">
 <header><div class="brand"><span class="club-mark"><img id="club-logo" alt="İnegöl Genç Yıldızlar kulüp logosu"></span><div><strong>İNEGÖL GENÇ YILDIZLAR</strong><small>LIVE SCORE · Maç kontrol merkezi</small></div></div><span id="connection" class="status">Bağlanıyor</span></header>
@@ -6,9 +6,10 @@
 <section id="setup" class="panel">
 <h1>Maç oluştur</h1><p id="setup-note">Yayını ve kumandayı iki ayrı telefondan yönet.</p>
 <label>Maç oluşturma kodu<input id="setup-code" type="password" autocomplete="off" placeholder="Supabase kurulum kodu"></label>
-<div class="actions"><button id="create" class="primary">Yeni maç oluştur</button><button id="demo" class="secondary">Demo modunu aç</button></div>
+<label class="check"><input type="checkbox" id="remember-device"> Bu cihazı hatırla</label><p id="trust-notice" class="muted small"></p><button id="forget-device" class="quiet small hidden" type="button">Bu cihazı unut</button><div class="actions"><button id="create" class="primary">Yeni maç oluştur</button><button id="demo" class="secondary">Demo modunu aç</button></div>
 <p id="setup-message" class="message" role="status"></p>
 </section>
+<section id="recent-panel" class="panel hidden"><h2>Son maçlarım</h2><p class="muted">Bu cihazda kayıtlı özel kumanda bağlantıları.</p><div id="recent-list" class="recent-list"></div></section>
 <div id="match" class="hidden">
 <div id="demo-banner" class="demo-banner hidden">Demo modu · Yalnızca bu tarayıcıda çalışır. İki telefon için Supabase kurulumu gerekir.</div>
 <div class="section-heading"><div><h1>Maç kontrolü</h1><p>Yayın görünümü</p></div><button class="quiet" id="new-match">Yeni maç</button></div>
